@@ -3,14 +3,20 @@
 A gamified, interactive curriculum for system design: five worlds, 33 assessed topics, eight
 deterministic simulators, three mandatory syllabus checkpoints and one boss per world.
 
-It is not a landing page. Every topic is a learning room with five stages — **Learn → Explore →
-Solve → Build → Defend** — and progression is gated on *demonstrated mastery*, never on clicks.
+It is an educational game, not a documentation site. Each topic is a **quest** — a sequence of
+small chapters that introduce a scenario, let you predict, explain one concept, put it in an
+interactive scene you can manipulate, ask you to apply it, and only then move on. Progression is
+gated on *demonstrated mastery*, never on clicks. The world map is a campaign of five distinct
+worlds with their own environments, mission paths and bosses.
 
 ```
-33 topics  ·  37 cited readings  ·  389 content blocks  ·  ~15,000 words of lesson prose
-127 graded questions (20 of them numeric)  ·  8 simulators  ·  8 assessments  ·  12 achievements
-134 unit/component tests passing
+33 topics as quests  ·  37 cited readings  ·  389 content blocks  ·  ~15,000 words of lesson prose
+127 graded questions (20 numeric)  ·  8 simulators  ·  10 interactive quest scenes
+10 assessments  ·  12 achievements  ·  157 unit/component tests passing
 ```
+
+See [`REDESIGN.md`](./REDESIGN.md) for the diagnosis, content model and design decisions behind
+the quest layer.
 
 ---
 
@@ -26,7 +32,7 @@ Other scripts:
 ```bash
 npm run build      # production build (82 static pages)
 npm run typecheck  # tsc --noEmit, strict
-npm test           # vitest: 134 tests
+npm test           # vitest: 157 tests
 npm run e2e        # playwright (requires `npx playwright install chromium` first)
 ```
 
@@ -86,9 +92,29 @@ re-visiting awards nothing. Spaced revision awards a small, capped amount — ne
 award.
 
 A dependent topic becomes available only when **all** of its prerequisites are mastered. The gate is
-enforced in the UI (`components/lesson/learning-room.tsx` renders a locked view instead of the room)
-and in the curriculum graph (`lib/gamification/mastery.ts`). No lesson content is rendered behind the
+enforced in the UI (`components/quest/quest-room.tsx` renders a sealed view instead of the quest)
+and in the curriculum graph (`lib/gamification/mastery.ts`). No quest content is rendered behind the
 gate, so the block is not merely cosmetic.
+
+### The quest experience
+
+Lessons are *quests* (`lib/quest/`): a sequence of chapters, each a short teaching arc with a
+goal, one idea at a time, and a check that gates progress. Steps are typed — scenario, concept
+(with an expandable deeper panel), insight, formula, list, flow, comparison, table, code,
+prediction, check, interactive scene, lab — and each type has its own renderer
+(`components/quest/step-view.tsx`), so a simulation never looks like a paragraph does.
+
+The flagship quest — **Reliability, Scalability & Maintainability** — is hand-authored
+(`lib/quest/three-pillars.ts`): six chapters, 26 steps and five interactive scenes (the clickable
+shop architecture, the fault-versus-failure lab with Version A one DB vs Version B two replicas,
+the load-parameter explorer, the correlated-fault diagram, and the operability comparison). The
+other 32 topics derive a quest from their canonical lesson (`lib/quest/auto.ts`) and say so
+honestly on the opening card. Every quest's mastery chapter carries the topic's canonical checks,
+so a quest pass and a legacy check pass are the same credential.
+
+XP rewards understanding, not clicking: reading a step pays nothing, a correct prediction pays
++4, a correct check +8, a met simulator objective +20, and mastery pays the topic's base XP.
+`completeStep` is idempotent — nothing is awarded twice.
 
 ### Spaced revision
 
@@ -140,14 +166,15 @@ before the sink write and a crash loses events with no error.
 app/                       routes (all statically rendered)
   page.tsx                 control deck
   worlds/                  world map · prerequisite chains · bosses
-  learn/[topicId]/         the five-stage learning room (33 pages)
+  learn/[topicId]/         the quest room (33 pages)
   review/[topicId]/        spaced revision (33 pages)
   lab/                     simulator index
   arena/                   assessment index + runner (8 pages)
   profile/                 skill tree, achievements, schedule, export
   loading · error · not-found
 components/
-  lesson/                  block renderer, question set, learning room, review room
+  quest/                   quest room, step renderer, quiz room, 10 interactive scenes
+  lesson/                  review room + shared question set
   sim/                     eight labs, charts, controls, shared frame
   arena/ · profile · world-map · dashboard
 lib/
@@ -155,19 +182,29 @@ lib/
   content/                 the lesson prose and questions, per phase
   sim/                     eight deterministic engines
   gamification/            xp, mastery + SM-2, answer grading, assessment grading
+  quest/                   quest content model, authored flagship quest, auto-derivation
   state/                   zustand store with persist + zod validation
   supabase/                client + sync (config-gated)
 supabase/migrations/0001_init.sql
-tests/                     134 tests across engines, curriculum, progression, schema, UI
+tests/                     157 tests across engines, curriculum, quests, scenes, progression, schema, UI
 e2e/                       playwright critical-path specs
 ```
 
-### Content as data
+### Content as data — two layers
 
-Curriculum is typed data, not JSX. `lib/curriculum/types.ts` defines the `Block` union — `prose`,
-`heading`, `list`, `formula`, `callout`, `table`, `flow`, `code`, `compare`, `tryIt` — and
-`components/lesson/blocks.tsx` is the only renderer. Adding a lesson means adding data; the room, the
-review flow, the world map and the tests all pick it up.
+Curriculum is typed data, not JSX.
+
+* **The canonical record** — `lib/curriculum/types.ts` `LessonDef.blocks` (`prose`, `heading`,
+  `list`, `formula`, `callout`, `table`, `flow`, `code`, `compare`, `tryIt`) plus `checks` and
+  `review`. Kept intact; the syllabus tests assert against it.
+* **The presentation model** — `lib/quest/types.ts`: `Quest → chapters → steps`, where a step is a
+  typed teaching unit and `role: "predict" | "check"` distinguishes provocation from gate.
+  `lib/quest/three-pillars.ts` authors the flagship; `lib/quest/auto.ts` derives a quest from any
+  `LessonDef`; `lib/quest/index.ts` resolves `questFor(topicId)` and merges the canonical checks
+  into the mastery chapter.
+
+Adding a lesson or upgrading a topic to a hand-authored quest is a data change; the quest room,
+review flow, world map and tests pick it up.
 
 `tests/curriculum.test.ts` enforces the invariants that matter: every topic has content, every cited
 reading id resolves, the prerequisite graph is acyclic (`topologicalOrder`) and never points backwards
@@ -209,11 +246,13 @@ reports *"Cloud sync is not configured"* with the exact steps required — it ne
 
 ## Design direction
 
-Dark-first, deep navy/charcoal (`#070b12` base), restrained accents (mint `#4fe0c0`, amber for
-warnings, rose for failure), monospaced labels for anything numeric, and subtle gradients rather than
-glassmorphism. One token layer in `app/globals.css` drives every surface; components use those
-classes rather than ad-hoc styles. Motion is limited to state changes (progress bars, the award
-toast), and `prefers-reduced-motion` disables it.
+Dark-first, deep navy/charcoal (`#070b12` base), with each of the five worlds carrying its own
+palette and generative backdrop (mint harbour, violet vault, blue archipelago, amber furnace, rose
+high tower). The quest layer is a distinct visual system — a chapter rail, a stage that reveals one
+step at a time, scene cards with real controls, and a recap moment. All tokens and quest/scene
+styles live in `app/globals.css`; components use those classes rather than ad-hoc styles. Motion is
+limited to state changes (step reveal, progress bars, the award toast), and `prefers-reduced-motion`
+disables it.
 
 Accessibility: semantic landmarks, a skip link, `aria-current` on navigation, labelled range inputs,
 `fieldset`/`legend` around every question, `aria-live` on verdicts and the award toast, and visible
@@ -225,13 +264,15 @@ focus rings.
 
 ```
 tests/sim.test.ts           53  engine physics, determinism, and calibration
-tests/simulators.test.tsx   15  all eight labs mount; learning-room stages
+tests/simulators.test.tsx   14  all eight labs mount; quest chapter navigation
+tests/scenes.test.tsx       10  every quest scene changes output when its controls are used
 tests/curriculum.test.ts    25  content integrity, syllabus coverage, checkpoints
+tests/quest.test.ts         12  quest invariants, derivation, store XP idempotency
 tests/progression.test.ts   26  gating, XP-once, assessment grading, SM-2, levelling, schema
-tests/flows.test.tsx         7  critical learner flows through the real components
+tests/flows.test.tsx         9  critical learner flows through the real quest UI
 tests/supabase.test.ts       8  schema structure, RLS coverage, answer-key isolation
                            ---
-                           134  all passing
+                           157  all passing
 ```
 
 The engine suite encodes the physics rather than the implementation: `gradeFleet` at the initial
@@ -247,6 +288,8 @@ environments; the component tests cover the same logic in that case.
 ## Known limitations
 
 * **No auth UI.** The schema supports it; the interface does not ship a sign-in flow.
+* **Only one quest is hand-authored.** `three-pillars` is the standard; the other 32 topics use
+  derived quests and label themselves as such. `REDESIGN.md` lists the upgrade order.
 * **Possessives are ungraded.** Written defenses and assessment analysis are checked structurally.
   A human rubric is shown for real grading.
 * **Simulators are teaching models**, not benchmarks: discrete ticks, simplified failures, and

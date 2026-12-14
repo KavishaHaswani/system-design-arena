@@ -12,45 +12,44 @@ import { expect, test, type Page } from "@playwright/test";
  *   - an assessment cannot pass on a simulator outcome alone
  */
 
-const solveThreePillars = async (page: Page) => {
+/**
+ * Walk into the mastery chapter of the flagship quest and answer its first
+ * check. Returns whether the choice matched the explanation shown afterwards.
+ * (The quest asks one check at a time and explains immediately; a wrong answer
+ * can be retried, which is why this only ever answers the first one wrongly.)
+ */
+const answerFirstCheckWrong = async (page: Page) => {
   await page.goto("/learn/three-pillars");
-  await page.getByRole("button", { name: /Solve/i }).click();
-  // Every check must be answered; the answers are deterministic, so we drive the
-  // UI the way a learner would and rely on the explanations to confirm.
-  const questions = page.locator("fieldset.question");
-  const count = await questions.count();
-  for (let i = 0; i < count; i++) {
-    const fieldset = questions.nth(i);
-    const radios = fieldset.locator('input[type="radio"]');
-    if ((await radios.count()) > 0) {
-      await radios.first().click();
-    } else {
-      const numeric = fieldset.locator('input[type="text"]');
-      if ((await numeric.count()) > 0) await numeric.fill("0");
-    }
-  }
-  await page.getByRole("button", { name: /Grade answers/i }).click();
-  await expect(page.getByText(/correct ·/)).toBeVisible();
+  await page.getByRole("button", { name: /Begin the quest/i }).click();
+  const rail = page.getByRole("navigation", { name: /Quest chapters/i });
+  await rail.getByRole("button", { name: /Mastery check/i }).click();
+  const quiz = page.locator(".quiz-room");
+  await expect(quiz).toBeVisible();
+  // Pick the first radio option — for the authored checks the first option is
+  // deliberately not the answer, so this is a wrong attempt.
+  await quiz.getByRole("radio").first().click();
+  await quiz.getByRole("button", { name: /Check my answer/i }).click();
+  await expect(quiz.getByText(/Not quite/i)).toBeVisible();
 };
 
 test("the world map gates locked topics and opens the first one", async ({ page }) => {
   await page.goto("/worlds");
   await expect(page.getByText(/no prerequisites/i).first()).toBeVisible();
-  await expect(page.getByText("Locked").first()).toBeVisible();
-  await page.getByRole("link", { name: /Enter/i }).first().click();
+  await expect(page.getByText(/Sealed/i).first()).toBeVisible();
+  await page.getByRole("link", { name: /Start mission|Enter/i }).first().click();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 
 test("a later topic is locked until prerequisites are mastered", async ({ page }) => {
   await page.goto("/learn/raft");
-  await expect(page.getByText("LOCKED", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Prerequisite · not yet mastered/i).first()).toBeVisible();
+  await expect(page.getByText(/sealed behind demonstrated mastery/i)).toBeVisible();
+  await expect(page.getByText(/Not yet mastered/i).first()).toBeVisible();
 });
 
 test("answering wrongly does not grant mastery or XP", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText(/0 XP/)).toBeVisible();
-  await solveThreePillars(page);
+  await answerFirstCheckWrong(page);
   await page.goto("/profile");
   await expect(page.getByText(/0 XP/)).toBeVisible();
 });

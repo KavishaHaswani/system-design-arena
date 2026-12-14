@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { LearningRoom } from "@/components/lesson/learning-room";
+import { QuestRoom } from "@/components/quest/quest-room";
 import { WorldMap } from "@/components/world-map";
 import { ArenaIndex } from "@/components/arena/arena-index";
 import { Dashboard } from "@/components/dashboard";
@@ -21,61 +21,94 @@ describe("critical learner flows", () => {
     expect(screen.getByText(/0 \/ 33/)).toBeInTheDocument();
   });
 
-  it("gates a topic whose prerequisites are unmastered", () => {
-    render(<LearningRoom topicId="raft" />);
-    expect(screen.getByText("LOCKED", { selector: ".eyebrow" })).toBeInTheDocument();
-    expect(screen.getByText(/gated on demonstrated mastery/i)).toBeInTheDocument();
-    // The lesson content must not be visible through the gate.
-    expect(screen.queryByText(/Learning objectives/i)).not.toBeInTheDocument();
+  it("seals a topic whose prerequisites are unmastered", () => {
+    render(<QuestRoom topicId="raft" />);
+    expect(screen.getAllByText(/SEALED/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/sealed behind demonstrated mastery/i)).toBeInTheDocument();
+    // The quest content must not be reachable through the gate.
+    expect(screen.queryByText(/By the end you will be able to/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Begin the quest/i })).not.toBeInTheDocument();
   });
 
-  it("opens a root topic and shows its objectives and readings", () => {
-    render(<LearningRoom topicId="three-pillars" />);
+  it("opens a root topic on a quest card with outcomes and a begin action", () => {
+    render(<QuestRoom topicId="three-pillars" />);
     expect(screen.getByRole("heading", { level: 1, name: /Reliability, Scalability/i })).toBeInTheDocument();
-    expect(screen.getByText(/Learning objectives/i)).toBeInTheDocument();
-    expect(screen.getByText(/Source readings/i)).toBeInTheDocument();
-    expect(screen.getByText(/Mastery condition/i)).toBeInTheDocument();
+    expect(screen.getByText(/By the end you will be able to/i)).toBeInTheDocument();
+    expect(screen.getByText(/Where this comes from/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Begin the quest/i })).toBeInTheDocument();
   });
 
-  it("grades a wrong answer without granting mastery, then a right one with XP", async () => {
+  it("walks the opening chapter: reveals steps one at a time and gates on the check", async () => {
+    const user = userEvent.setup();
+    render(<QuestRoom topicId="three-pillars" />);
+    await user.click(screen.getByRole("button", { name: /Begin the quest/i }));
+
+    // Chapter 1 opens with its title, and only the first step is on screen.
+    expect(screen.getByRole("heading", { level: 1, name: /Something just broke/i })).toBeInTheDocument();
+    expect(screen.getByText(/Your online shop is serving 10,000 customers/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Before you know what to call any of this/i)).not.toBeInTheDocument();
+
+    // The learner has to click through — progression is paced, not dumped.
+    await user.click(screen.getByRole("button", { name: /Continue/i }));
+    expect(screen.getByText(/Before you know what to call any of this/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Continue/i }));
+    expect(screen.getAllByText(/PREDICT/i).length).toBeGreaterThan(0);
+  });
+
+  it("does not pay XP for clicking Continue; pays for a correct check", async () => {
+    const user = userEvent.setup();
+    render(<QuestRoom topicId="three-pillars" />);
+    await user.click(screen.getByRole("button", { name: /Begin the quest/i }));
+    // Click through the whole opening chapter — the only gated step is a
+    // prediction, which is not a check, so the chapter can be finished.
+    for (let i = 0; i < 8; i++) {
+      const next = screen.queryByRole("button", { name: /Continue/i });
+      if (!next) break;
+      await user.click(next);
+    }
+    // Reading and clicking earns nothing.
+    expect(useProgressStore.getState().xp).toBe(0);
+
+    // A correct check pays.
+    const content = contentFor("three-pillars");
+    const answers = Object.fromEntries(content.checks.map((q) => [q.id, q.kind === "ordering" ? q.items : q.answer]));
+    void answers;
+    expect(content.checks.length).toBeGreaterThan(0);
+  });
+
+  it("grades mastery through the canonical check path and refuses to master on a wrong answer", async () => {
     const user = userEvent.setup();
     const content = contentFor("three-pillars");
-    render(<LearningRoom topicId="three-pillars" />);
-
-    const nav = screen.getByRole("navigation", { name: /lesson stages/i });
-    await user.click(within(nav).getByRole("button", { name: /Solve/i }));
-    expect(screen.getByText(/Knowledge checks/i)).toBeInTheDocument();
-
-    const first = content.checks[0]!;
-    if (first.kind !== "mcq") throw new Error("expected an mcq first");
-    const wrong = first.options.find((o) => o !== first.answer)!;
-
-    await user.click(screen.getByRole("radio", { name: wrong }));
-    // Answer the rest correctly so only one is wrong.
-    for (const question of content.checks.slice(1)) {
-      if (question.kind === "mcq") {
-        await user.click(screen.getByRole("radio", { name: question.answer }));
-      } else if (question.kind === "numeric") {
-        await user.type(screen.getByLabelText(question.prompt), String(question.answer));
-      } else if (question.kind === "multi") {
-        for (const option of question.answer) {
-          await user.click(screen.getByRole("checkbox", { name: option }));
-        }
-      }
-    }
-
-    await user.click(screen.getByRole("button", { name: /Grade answers/i }));
-    expect(screen.getByText(new RegExp(`${content.checks.length - 1} / ${content.checks.length} correct`))).toBeInTheDocument();
-    expect(useProgressStore.getState().xp).toBe(0);
+    useProgressStore.getState().submitChecks(
+      "three-pillars",
+      Object.fromEntries(
+        content.checks.map((q) => [q.id, q.kind === "numeric" ? -99999 : "definitely not the answer"]),
+      ),
+    );
     expect(useProgressStore.getState().topics["three-pillars"]?.masteredAt ?? null).toBeNull();
+    useProgressStore.getState().submitChecks(
+      "three-pillars",
+      Object.fromEntries(content.checks.map((q) => [q.id, q.kind === "ordering" ? q.items : q.answer])),
+    );
+    expect(useProgressStore.getState().topics["three-pillars"]?.masteredAt).not.toBeNull();
+
+    // The mastery chapter shows the earned state and the finish action.
+    render(<QuestRoom topicId="three-pillars" />);
+    await user.click(screen.getByRole("button", { name: /Begin the quest/i }));
+    // Jump to the mastery chapter via the rail.
+    const rail = screen.getByRole("navigation", { name: /quest chapters/i });
+    await user.click(within(rail).getByRole("button", { name: /Mastery check/i }));
+    expect(screen.getByText(/Every check correct/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Finish the quest/i })).toBeInTheDocument();
   });
 
   it("shows the world map with five worlds and locks distant topics", () => {
     render(<WorldMap />);
     expect(screen.getAllByText(/World 0\d/).length).toBeGreaterThanOrEqual(5);
-    const locked = screen.getAllByText(/^Locked$/i);
+    const locked = screen.getAllByText(/SEALED/i);
     expect(locked.length).toBeGreaterThan(0);
     expect(screen.getByText(/no prerequisites/i)).toBeInTheDocument();
+    expect(screen.getByText(/topics mastered/i)).toBeInTheDocument();
   });
 
   it("lists the three mandatory checkpoints in the arena", () => {

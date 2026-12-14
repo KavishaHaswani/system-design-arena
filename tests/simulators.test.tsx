@@ -9,7 +9,7 @@ import { ReplicationLab } from "@/components/sim/replication-lab";
 import { StorageLab } from "@/components/sim/storage-lab";
 import { StreamsLab } from "@/components/sim/streams-lab";
 import { TrafficLab } from "@/components/sim/traffic-lab";
-import { LearningRoom } from "@/components/lesson/learning-room";
+import { QuestRoom } from "@/components/quest/quest-room";
 import { gradeTrafficGuard } from "@/tests/helpers";
 import { useProgressStore } from "@/lib/state/store";
 import { TOPICS } from "@/lib/curriculum/topics";
@@ -88,36 +88,51 @@ describe("simulators render and recompute", () => {
   });
 });
 
-describe("learning room stages", () => {
-  it("renders every stage for an unlocked topic with a simulator", async () => {
+describe("quest chapters", () => {
+  it("renders the chapter rail and opens the simulator chapter for a simulated topic", async () => {
     unlockEverything();
     const user = userEvent.setup();
-    render(<LearningRoom topicId="partitioning" />);
-    const nav = screen.getByRole("navigation", { name: /lesson stages/i });
-    const stage = (label: string) => within(nav).getByRole("button", { name: new RegExp(label, "i") });
-    for (const label of ["Explore", "Solve", "Build", "Defend"]) {
-      await user.click(stage(label));
-      expect(nav).toBeInTheDocument();
+    render(<QuestRoom topicId="partitioning" />);
+    await user.click(screen.getByRole("button", { name: /the quest/i }));
+    const rail = screen.getByRole("navigation", { name: /quest chapters/i });
+    expect(within(rail).getAllByRole("button").length).toBeGreaterThanOrEqual(2);
+
+    // Every chapter the rail offers can be selected without throwing, and the
+    // simulator chapter really mounts the lab.
+    const buttons = within(rail).getAllByRole("button");
+    let foundSim = false;
+    for (const button of buttons) {
+      await user.click(button);
+      if (screen.queryByText(/Consistent Hashing Ring/)) {
+        foundSim = true;
+        break;
+      }
+      if (screen.queryByRole("button", { name: /Continue/i })) {
+        // Reveal steps one at a time until the lab appears.
+        for (let i = 0; i < 12; i++) {
+          const next = screen.queryByRole("button", { name: /Continue/i });
+          if (!next) break;
+          await user.click(next);
+          if (screen.queryByText(/Consistent Hashing Ring/)) {
+            foundSim = true;
+            break;
+          }
+        }
+      }
+      if (foundSim) break;
     }
-    // Explore stage embeds the hashing simulator.
-    await user.click(stage("Explore"));
-    expect(screen.getByText(/SIMULATOR/)).toBeInTheDocument();
-    expect(screen.getByText(/Consistent Hashing Ring/)).toBeInTheDocument();
+    expect(foundSim).toBe(true);
   });
 
-  it("shows the mastery condition with both requirements for a simulated topic", () => {
+  it("shows the mastery chapter state for a mastered topic", async () => {
     unlockEverything();
-    render(<LearningRoom topicId="raft" />);
-    expect(screen.getByText(/Every knowledge check correct/i)).toBeInTheDocument();
-    expect(screen.getByText(/Simulator objective met/i)).toBeInTheDocument();
-    expect(screen.getByText(/Mastered · review scheduled/i)).toBeInTheDocument();
-  });
-
-  it("shows only the checks requirement for a topic without a simulator", () => {
-    unlockEverything();
-    render(<LearningRoom topicId="three-pillars" />);
-    expect(screen.getByText(/Every knowledge check correct/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Simulator objective met/i)).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    render(<QuestRoom topicId="three-pillars" />);
+    await user.click(screen.getByRole("button", { name: /Begin the quest/i }));
+    const rail = screen.getByRole("navigation", { name: /quest chapters/i });
+    await user.click(within(rail).getByRole("button", { name: /Mastery check/i }));
+    expect(screen.getByText(/Every check correct/i)).toBeInTheDocument();
+    expect(screen.getByText(/already mastered this topic/i)).toBeInTheDocument();
   });
 });
 

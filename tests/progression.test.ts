@@ -63,7 +63,7 @@ describe("mastery gating", () => {
       expect(isAvailable(topic.id, {})).toBe(topic.prereqs.length === 0);
     }
     expect(roots.length).toBeGreaterThan(0);
-    expect(selectNextTopic({ topics: {}, xp: 0, assessments: {}, simRuns: 0, activeDays: [], activeSeconds: 0, version: 1, createdAt: 0 })).toBe(roots[0]);
+    expect(selectNextTopic({ topics: {}, xp: 0, assessments: {}, simRuns: 0, activeDays: [], activeSeconds: 0, version: 1, createdAt: 0, quests: {} })).toBe(roots[0]);
   });
 
   it("does not unlock a dependent topic on clicks alone", () => {

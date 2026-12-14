@@ -5,6 +5,16 @@ import { z } from "zod";
  * hand-edited localStorage entry must not crash the app, so we parse defensively
  * and fall back to an empty state with a warning.
  */
+export const questStepSchema = z.object({
+  /** Step ids the learner has completed in this topic's quest. */
+  completed: z.array(z.string()).default([]),
+  /** Ids of chapters finished (all gating steps done and checks passed). */
+  chapters: z.array(z.string()).default([]),
+  /** Whether the closing recap has been revealed. */
+  recapSeen: z.boolean().default(false),
+  updatedAt: z.number().int().nullable().default(null),
+});
+
 export const reviewSchema = z.object({
   intervalDays: z.number().int().min(0).max(365),
   ease: z.number().min(1.3).max(3),
@@ -42,9 +52,11 @@ export const progressSchema = z.object({
   activeDays: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
   activeSeconds: z.number().int().min(0),
   createdAt: z.number().int(),
+  quests: z.record(z.string(), questStepSchema).default({}),
 });
 
 export type PersistedProgress = z.infer<typeof progressSchema>;
+export type PersistedQuest = z.infer<typeof questStepSchema>;
 export type PersistedAssessment = z.infer<typeof assessmentResultSchema>;
 
 export const emptyProgress = (): PersistedProgress => ({
@@ -56,6 +68,7 @@ export const emptyProgress = (): PersistedProgress => ({
   activeDays: [],
   activeSeconds: 0,
   createdAt: Date.now(),
+  quests: {},
 });
 
 export type LoadOutcome =

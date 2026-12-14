@@ -47,6 +47,18 @@ export interface StoreState extends PersistedProgress {
     now?: number,
   ) => { passed: boolean; xp: number };
   reviewTopic: (topicId: string, answers: Record<string, unknown>, simulationPassed: boolean, now?: number) => GradeSet;
+
+  /**
+   * Quest progress. `completeStep` records a step the learner actually
+   * engaged with (answered a seeded check correctly, finished an experiment,
+   * passed a lab objective). It grants a small amount of XP the first time a
+   * quest step is completed, and nothing on repeats — so XP tracks learning,
+   * never page views.
+   */
+  completeStep: (topicId: string, stepId: string, xp?: number, now?: number) => number;
+  completeChapter: (topicId: string, chapterId: string, now?: number) => void;
+  markRecapSeen: (topicId: string, now?: number) => void;
+
   resetAll: () => void;
 }
 
@@ -246,8 +258,53 @@ export const useProgressStore = create<StoreState>()(
         return graded;
       },
 
+      completeStep: (topicId, stepId, xp = 0, now = Date.now()) => {
+        const state = get();
+        const current = state.quests[topicId] ?? { completed: [], chapters: [], recapSeen: false, updatedAt: null };
+        if (current.completed.includes(stepId)) return 0;
+        const award = Math.max(0, xp);
+        set({
+          quests: {
+            ...state.quests,
+            [topicId]: {
+              ...current,
+              completed: [...current.completed, stepId],
+              updatedAt: now,
+            },
+          },
+          xp: state.xp + award,
+          activeDays: state.activeDays.includes(dayKey(now)) ? state.activeDays : [...state.activeDays, dayKey(now)],
+          lastAward: award > 0 ? { xp: award, label: "Quest progress", at: now } : state.lastAward,
+        });
+        return award;
+      },
+
+      completeChapter: (topicId, chapterId, now = Date.now()) => {
+        const state = get();
+        const current = state.quests[topicId] ?? { completed: [], chapters: [], recapSeen: false, updatedAt: null };
+        if (current.chapters.includes(chapterId)) return;
+        set({
+          quests: {
+            ...state.quests,
+            [topicId]: { ...current, chapters: [...current.chapters, chapterId], updatedAt: now },
+          },
+        });
+      },
+
+      markRecapSeen: (topicId, now = Date.now()) => {
+        const state = get();
+        const current = state.quests[topicId] ?? { completed: [], chapters: [], recapSeen: false, updatedAt: null };
+        if (current.recapSeen) return;
+        set({
+          quests: {
+            ...state.quests,
+            [topicId]: { ...current, recapSeen: true, updatedAt: now },
+          },
+        });
+      },
+
       resetAll: () => {
-        set({ ...emptyProgress(), stages: {}, lastAward: null, hydrated: true, storageWarning: null });
+        set({ ...emptyProgress(), stages: {}, quests: {}, lastAward: null, hydrated: true, storageWarning: null });
       },
     }),
     {
@@ -263,6 +320,7 @@ export const useProgressStore = create<StoreState>()(
         activeSeconds: state.activeSeconds,
         createdAt: state.createdAt,
         stages: state.stages,
+        quests: state.quests,
       }),
       merge: (persisted, current) => {
         const candidate = persisted as Partial<StoreState> | undefined;
@@ -276,11 +334,12 @@ export const useProgressStore = create<StoreState>()(
           activeDays: candidate.activeDays ?? [],
           activeSeconds: candidate.activeSeconds ?? 0,
           createdAt: candidate.createdAt ?? Date.now(),
+          quests: candidate.quests ?? {},
         });
         if (!validated.success) {
           return { ...current, storageWarning: "Your saved progress could not be read and was reset. A new log has been started." };
         }
-        return { ...current, ...validated.data, stages: candidate.stages ?? {}, hydrated: true };
+        return { ...current, ...validated.data, stages: candidate.stages ?? {}, quests: { ...current.quests, ...validated.data.quests }, hydrated: true };
       },
       onRehydrateStorage: () => (state) => {
         if (state) state.setHydrated();

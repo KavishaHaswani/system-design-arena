@@ -104,8 +104,9 @@ export function Dashboard() {
             Defend the design.
           </h1>
           <p>
-            Learn, explore, solve, build and defend. Every topic is gated on demonstrated mastery:
-            knowledge checks must be passed and the simulator objective met before the next concept unlocks.
+            Each topic is a quest: a scenario you react to, an idea explained one step at a time, a
+            simulation you can break, and a check that has to be right before anything unlocks. Mastery
+            is demonstrated, never clicked.
           </p>
           <div className="row" style={{ marginTop: 4 }}>
             {nextTopic ? (
@@ -164,7 +165,7 @@ export function Dashboard() {
                 {nextTopic.prereqs.length > 0 && <Pill>{nextTopic.prereqs.length} prerequisite{nextTopic.prereqs.length > 1 ? "s" : ""} cleared</Pill>}
               </div>
               <Link href={`/learn/${nextTopic.id}`} className="button" style={{ justifySelf: "start" }}>
-                Open learning room <ChevronRight size={16} />
+                Open the quest <ChevronRight size={16} />
               </Link>
             </>
           ) : (
